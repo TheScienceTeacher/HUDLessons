@@ -1,0 +1,176 @@
+package app.hudlessons;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * The WordWall homework viewer: every class's homework, who has done it, their best scores and times, medals, who still has to do it,
+ * and typed names that don't match the class list. The homework list comes from the planner, the results from WordWall through the HUD's Google script.
+ * The last results are kept, so it opens without the internet too.
+ */
+public class HomeworkActivity extends Activity {
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private WebView web;
+    private SharedPreferences prefs;
+    private Bridge bridge;
+    private String cls = "";
+    private String status = "";
+    private HomeworkDoc doc = new HomeworkDoc();
+    private boolean busy;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        setTitle("WordWall homework");
+        prefs = getSharedPreferences("homework", MODE_PRIVATE);
+        bridge = new Bridge(this);
+        cls = prefs.getString("cls", "");
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(false);
+        s.setAllowFileAccess(false);
+        s.setTextZoom(getSharedPreferences("main", MODE_PRIVATE).getInt("zoom", 100));
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if ("hw.local".equals(u.getHost())) {
+                    String path = u.getPath() == null ? "" : u.getPath();
+                    cls = path.startsWith("/c/") ? Uri.decode(path.substring(3)) : "";
+                    prefs.edit().putString("cls", cls).apply();
+                    draw();
+                    return true;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                } catch (RuntimeException ignored) {
+                    // no app for that link
+                }
+                return true;
+            }
+        });
+        setContentView(web);
+        loadKept();
+        long at = prefs.getLong("at", 0);
+        status = at > 0 ? "Last checked " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(at)) : "";
+        draw();
+        if (!bridge.linked()) {
+            status = "Link the app to the HUD first (🔗 Link on the first screen).";
+            draw();
+        } else if (System.currentTimeMillis() - at > 5 * 60_000L) {
+            check();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        worker.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (!cls.isEmpty()) {
+            cls = "";
+            prefs.edit().putString("cls", "").apply();
+            draw();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    private void draw() {
+        web.loadDataWithBaseURL("https://hw.local/", doc.html(cls, status), "text/html", "UTF-8", null);
+    }
+
+    /** The set-up and the results kept from last time. */
+    private void loadKept() {
+        HomeworkDoc d = new HomeworkDoc();
+        try {
+            String setup = prefs.getString("setup", "");
+            if (!setup.isEmpty()) d.readSetup(Json.parse(setup));
+            String res = prefs.getString("results", "");
+            if (!res.isEmpty()) for (Object a : (List<?>) Json.parse(res)) d.readResults(a);
+        } catch (RuntimeException e) {
+            d = new HomeworkDoc();
+        }
+        doc = d;
+    }
+
+    private void check() {
+        if (busy) return;
+        busy = true;
+        status = "Checking WordWall…";
+        draw();
+        worker.execute(() -> {
+            String msg;
+            HomeworkDoc d = new HomeworkDoc();
+            try {
+                Object setup = bridge.setup();
+                if (setup == null || !d.readSetup(setup)) {
+                    msg = "The planner hasn't sent the homework list yet. Open the planner (version 27.56 or later) on the computer with Google linked, and wait a few minutes.";
+                    d = doc;
+                } else {
+                    prefs.edit().putString("setup", Json.write(setup)).apply();
+                    List<Object> answers = new ArrayList<>();
+                    for (String list : d.requests()) {
+                        for (int go = 0; go < 3; go++) {                       // the script reads at most 150 new attempts each time
+                            Object a = bridge.homework(list);
+                            answers.add(a);
+                            d.readResults(a);
+                            if (!Boolean.TRUE.equals(Json.at(a, "more"))) break;
+                        }
+                    }
+                    long now = System.currentTimeMillis();
+                    prefs.edit().putString("results", Json.write(answers)).putLong("at", now).apply();
+                    msg = "Checked " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(now));
+                }
+            } catch (Bridge.Problem p) {
+                msg = p.getMessage();
+                d = doc;
+            } catch (Exception e) {
+                msg = "Couldn't reach Google. These are the results from last time.";
+                d = doc;
+            }
+            final HomeworkDoc nd = d;
+            final String m = msg;
+            runOnUiThread(() -> {
+                busy = false;
+                doc = nd;
+                status = m;
+                draw();
+            });
+        });
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu m) {
+        m.add(0, 1, 0, "⟳ Check now").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == 1) {
+            check();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+}

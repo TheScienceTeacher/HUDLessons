@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An open book with a red play button -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF1E3A8A" android:pathData="M26,34c10,-4 20,-4 28,2v42c-8,-6 -18,-6 -28,-2z" />
+    <path android:fillColor="#FF2563EB" android:pathData="M82,34c-10,-4 -20,-4 -28,2v42c8,-6 18,-6 28,-2z" />
+    <path android:fillColor="#FFC4302B" android:pathData="M60,48h16a3,3 0 0 1 3,3v10a3,3 0 0 1 -3,3h-16a3,3 0 0 1 -3,-3v-10a3,3 0 0 1 3,-3z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M65,51l7,5l-7,5z" />
+</vector>
