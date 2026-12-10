@@ -38,7 +38,7 @@ import java.util.concurrent.Executors;
  * lesson goes to Google Drive / Classroom HUD / Lesson inbox, where the planner adds it by itself.
  */
 public class MakeActivity extends Activity {
-    private static final int SAVE = 7;
+    private static final int SAVE = 7, BROWSE = 8;
     private static final String[] LANG_NAMES = {"English", "The video's own language", "Arabic", "Bengali", "Chinese (Simplified)", "French",
             "German", "Hindi", "Italian", "Polish", "Portuguese", "Punjabi", "Romanian", "Somali", "Spanish", "Turkish", "Urdu"};
     private static final String[] LANG_CODES = {"en", "", "ar", "bn", "zh-Hans", "fr", "de", "hi", "it", "pl", "pt", "pa", "ro", "so", "es", "tr", "ur"};
@@ -127,6 +127,17 @@ public class MakeActivity extends Activity {
             status.setText("");
         });
         go.setOnClickListener(v -> start());
+        // 2.1: YouTube inside the app, as the first step
+        Button find = new Button(this);
+        find.setText("▶ Find a video on YouTube");
+        find.setAllCaps(false);
+        find.setTypeface(null, Typeface.BOLD);
+        find.setTextColor(0xFFFFFFFF);
+        find.getBackground().setTint(0xFFC4302B);
+        find.setOnClickListener(v -> browse());
+        android.view.ViewGroup col = (android.view.ViewGroup) ((android.view.ViewGroup) findViewById(android.R.id.content)).getChildAt(0);
+        if (col instanceof ScrollView && ((ScrollView) col).getChildAt(0) instanceof LinearLayout) ((LinearLayout) ((ScrollView) col).getChildAt(0)).addView(find, 2);
+        if (state == null && getIntent().getBooleanExtra("browse", false)) browse();
         findViewById(R.id.copyAll).setOnClickListener(v -> copy(allText(), "transcripts"));
         findViewById(R.id.shareAll).setOnClickListener(v -> share(allText(), "YouTube transcripts"));
         findViewById(R.id.saveAll).setOnClickListener(v -> save(allText(), "YouTube transcripts"));
@@ -139,12 +150,32 @@ public class MakeActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         handle(intent);
+        if (intent.getBooleanExtra("browse", false) && !running && !pending()) browse();
     }
 
     @Override
     protected void onDestroy() {
         worker.shutdownNow();
         super.onDestroy();
+    }
+
+    private void browse() {
+        startActivityForResult(new Intent(this, YouTubeActivity.class), BROWSE);
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(android.view.Menu m) {
+        m.add(0, 1, 0, "✨ Gemini key (automatic lessons)");
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(android.view.MenuItem item) {
+        if (item.getItemId() == 1) {
+            keyDialog(null);
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
     }
 
     /** A video shared from the YouTube app (Share → HUD Lessons): put its link in and start. */
@@ -566,13 +597,158 @@ public class MakeActivity extends Activity {
         prefs.edit().putString("pendCls", cls).putInt("pendSlot", slot).putString("pendTitle", it.result.title).apply();
         lastClipSeen = prompt;
         showPending();
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.prompt_ready)
-                .setMessage(getString(R.string.prompt_steps, Transcript.words(prompt)))
-                .setPositiveButton(R.string.open_gemini, (d, w) -> openAi(prompt, "com.google.android.apps.bard", "https://gemini.google.com/app", "Gemini"))
-                .setNeutralButton(R.string.open_claude, (d, w) -> openAi(prompt, "com.anthropic.claude", "https://claude.ai/new", "Claude"))
-                .setNegativeButton(R.string.share_prompt, (d, w) -> share(prompt, "Lesson prompt"))
-                .show();
+        chooseAi(prompt);
+    }
+
+    /** 2.1: how the lesson gets written. Automatic (the app asks Gemini itself, with the teacher's key), or by hand in Gemini or Claude. */
+    private void chooseAi(String prompt) {
+        boolean hasKey = !prefs.getString("gemKey", "").isEmpty();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        final AlertDialog[] dlg = new AlertDialog[1];
+        Button auto = new Button(this);
+        auto.setText(hasKey ? "✨ Write it automatically" : "✨ Write it automatically (set up a Gemini key)");
+        auto.setAllCaps(false);
+        auto.setTypeface(null, Typeface.BOLD);
+        auto.setOnClickListener(v -> {
+            dlg[0].dismiss();
+            if (prefs.getString("gemKey", "").isEmpty()) keyDialog(prompt);
+            else writeAuto(prompt);
+        });
+        box.addView(auto);
+        TextView or = new TextView(this);
+        or.setText("Or by hand: the prompt (" + Transcript.words(prompt) + " words) is on the clipboard. Paste it into Gemini or Claude, copy the whole reply, and come back here.");
+        or.setPadding(0, dp(10), 0, dp(4));
+        box.addView(or);
+        String[][] by = {{getString(R.string.open_gemini), "com.google.android.apps.bard", "https://gemini.google.com/app", "Gemini"}, {getString(R.string.open_claude), "com.anthropic.claude", "https://claude.ai/new", "Claude"}};
+        for (String[] a : by) {
+            Button b = new Button(this, null, android.R.attr.buttonBarButtonStyle);
+            b.setText(a[0]);
+            b.setAllCaps(false);
+            b.setOnClickListener(v -> {
+                dlg[0].dismiss();
+                openAi(prompt, a[1], a[2], a[3]);
+            });
+            box.addView(b);
+        }
+        Button other = new Button(this, null, android.R.attr.buttonBarButtonStyle);
+        other.setText(R.string.share_prompt);
+        other.setAllCaps(false);
+        other.setOnClickListener(v -> {
+            dlg[0].dismiss();
+            share(prompt, "Lesson prompt");
+        });
+        box.addView(other);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        dlg[0] = new AlertDialog.Builder(this).setTitle("Write the lesson").setView(sv).setNegativeButton(R.string.close, null).show();
+    }
+
+    /** The Gemini key: pasted once, kept on this phone. With a prompt, the lesson is written straight after saving. */
+    private void keyDialog(String prompt) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        TextView t = new TextView(this);
+        t.setText("With your own Gemini key the app writes the lesson by itself: no copy and paste.\n\n1. Tap Get a key. Sign in to Google AI Studio and create an API key.\n2. Copy the key, come back and paste it here.\n\nThe key stays on this phone and is sent only to Google's Gemini. Google sets how much is free: check the limits in AI Studio. Don't add billing to the key unless you mean to pay.");
+        box.addView(t);
+        EditText key = new EditText(this);
+        key.setHint("Paste the key (it starts AIza…)");
+        key.setSingleLine(true);
+        key.setText(prefs.getString("gemKey", ""));
+        box.addView(key);
+        TextView l = new TextView(this);
+        l.setText("Model (leave as it is unless it stops working)");
+        l.setPadding(0, dp(8), 0, 0);
+        box.addView(l);
+        EditText model = new EditText(this);
+        model.setSingleLine(true);
+        model.setText(prefs.getString("gemModel", Gemini.DEFAULT_MODEL));
+        box.addView(model);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("✨ Gemini key").setView(sv)
+                .setPositiveButton(R.string.save, null)
+                .setNeutralButton("Get a key", null)
+                .setNegativeButton(android.R.string.cancel, null).show();
+        d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {            // stays open, to paste into on the way back
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Gemini.KEY_PAGE)));
+            } catch (RuntimeException e) {
+                toast("Open " + Gemini.KEY_PAGE + " in a browser.");
+            }
+        });
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String k = Gemini.cleanKey(key.getText().toString()), m = model.getText().toString().trim();
+            prefs.edit().putString("gemKey", k).putString("gemModel", m.isEmpty() ? Gemini.DEFAULT_MODEL : m).apply();
+            d.dismiss();
+            if (k.isEmpty()) toast("Key removed");
+            else if (prompt != null) writeAuto(prompt);
+            else toast(getString(R.string.saved));
+        });
+    }
+
+    /** Asks Gemini for the lesson and offers it to send, as if it had been pasted. If the model's name has been retired, the newest one is found and used. */
+    private void writeAuto(String prompt) {
+        final String key = prefs.getString("gemKey", ""), model = prefs.getString("gemModel", Gemini.DEFAULT_MODEL);
+        final AlertDialog wait = new AlertDialog.Builder(this).setTitle("✨ Writing the lesson…")
+                .setMessage("Gemini is writing it. This usually takes one to three minutes. Keep the app open.")
+                .setCancelable(false).setNegativeButton(android.R.string.cancel, null).show();
+        final boolean[] stopped = {false};
+        final Thread[] job = new Thread[1];
+        wait.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            stopped[0] = true;
+            if (job[0] != null) job[0].interrupt();
+            wait.dismiss();
+            chooseAi(prompt);
+        });
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        job[0] = new Thread(() -> {
+            String reply = null, problem = null, used = model;
+            try {
+                try {
+                    reply = Gemini.generate(key, model, prompt);
+                } catch (Gemini.Problem p) {
+                    if (!p.gone) throw p;
+                    String better = Gemini.pick(Gemini.list(key));
+                    if (better == null || better.equals(model)) throw p;
+                    used = better;
+                    reply = Gemini.generate(key, better, prompt);
+                }
+            } catch (Gemini.Problem p) {
+                problem = p.getMessage();
+            } catch (java.net.SocketTimeoutException e) {
+                problem = "Gemini took too long to answer. Try again, or use copy and paste.";
+            } catch (Exception e) {
+                problem = getString(R.string.no_google);
+            }
+            final String r = reply, why = problem, m = used;
+            runOnUiThread(() -> {
+                getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                if (stopped[0] || isFinishing()) return;
+                wait.dismiss();
+                if (!m.equals(model) && r != null) prefs.edit().putString("gemModel", m).apply();
+                if (r == null) {
+                    new AlertDialog.Builder(this).setTitle("Not written").setMessage(why)
+                            .setPositiveButton("Copy and paste instead", (d, w) -> chooseAi(prompt))
+                            .setNeutralButton("Change the key", (d, w) -> keyDialog(prompt))
+                            .setNegativeButton(R.string.close, null).show();
+                    return;
+                }
+                lastClipSeen = r;
+                if (LessonText.lessonFrom(r) == null) {
+                    new AlertDialog.Builder(this).setTitle(R.string.not_lesson_title)
+                            .setMessage("Gemini answered, but not with a full lesson (" + Transcript.words(r) + " words, no " + LessonText.MARK + " part).")
+                            .setPositiveButton("Try again", (d, w) -> writeAuto(prompt))
+                            .setNeutralButton(R.string.view, (d, w) -> view("Gemini's answer", r))
+                            .setNegativeButton("Copy and paste instead", (d, w) -> chooseAi(prompt)).show();
+                    return;
+                }
+                receiveLesson(r);
+            });
+        });
+        job[0].start();
     }
 
     /** Hands the prompt to an AI app (Gemini or Claude): shared straight into it if it takes shared text, otherwise the app (or its website) opens and the prompt is pasted from the clipboard. */
@@ -734,6 +910,15 @@ public class MakeActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == BROWSE) {
+            if (data != null && data.getStringExtra("problem") != null) {
+                new AlertDialog.Builder(this).setMessage(data.getStringExtra("problem")).setPositiveButton(android.R.string.ok, null).show();
+            } else if (resultCode == RESULT_OK && data != null && data.getStringExtra("url") != null) {
+                urls.setText(data.getStringExtra("url"));
+                if (!running) start();
+            }
+            return;
+        }
         if (requestCode != SAVE || resultCode != RESULT_OK || data == null || data.getData() == null || pendingSave == null) {
             return;
         }
