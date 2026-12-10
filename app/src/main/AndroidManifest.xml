@@ -44,5 +44,19 @@
         <activity
             android:name=".HomeworkActivity"
             android:exported="false" />
+
+        <!-- ➕ Make a lesson: a YouTube video's transcript, the planner's AI prompt, and the finished lesson sent to the HUD -->
+        <activity
+            android:name=".MakeActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/AppTheme"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- ✏ Edit a lesson, part by part -->
+        <activity
+            android:name=".EditActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

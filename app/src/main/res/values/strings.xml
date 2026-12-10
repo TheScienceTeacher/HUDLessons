@@ -1,4 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HUD Lessons</string>
+    <string name="heading">YouTube Transcripts</string>
+    <string name="intro">Paste YouTube links, one per line, then tap Get transcripts. Or in the YouTube app tap Share, then HUD Lessons.</string>
+    <string name="urls_hint">https://www.youtube.com/watch?v=…\nhttps://youtu.be/…</string>
+    <string name="paste">Paste</string>
+    <string name="clear">Clear</string>
+    <string name="language">Transcript language</string>
+    <string name="stamps">Times at the start of each line [m:ss]</string>
+    <string name="paras">Join into paragraphs</string>
+    <string name="clean">Take out [Music] and other sound labels</string>
+    <string name="header">Title and link at the top</string>
+    <string name="go">Get transcripts</string>
+    <string name="getting">Getting transcript %1$d of %2$d…</string>
+    <plurals name="done">
+        <item quantity="one">Done: %d transcript.</item>
+        <item quantity="other">Done: %d transcripts.</item>
+    </plurals>
+    <plurals name="problems">
+        <item quantity="one"> %d video had a problem (shown in red).</item>
+        <item quantity="other"> %d videos had a problem (shown in red).</item>
+    </plurals>
+    <string name="view">View</string>
+    <string name="copy">Copy</string>
+    <string name="share">Share</string>
+    <string name="save">Save</string>
+    <string name="close">Close</string>
+    <string name="copy_all">Copy all</string>
+    <string name="share_all">Share all</string>
+    <string name="save_all">Save all</string>
+    <string name="history">History</string>
+    <string name="history_empty">No transcripts yet.</string>
+    <string name="history_clear">Clear history</string>
+    <string name="history_clear_sure">Delete every transcript kept on this phone?</string>
+    <string name="copied">Copied (%d words)</string>
+    <string name="saved">Saved</string>
+    <string name="save_failed">Couldn\'t save the file</string>
+    <string name="clipboard_empty">The clipboard is empty</string>
+    <string name="no_links">No YouTube links found. Paste a link like https://youtu.be/…</string>
+    <string name="no_connection">Couldn\'t reach YouTube. Check the internet connection and try again</string>
+    <string name="make_lesson">🎓 Make lesson for the HUD</string>
+    <string name="hud_not_linked">HUD: not linked</string>
+    <string name="hud_linked_plain">HUD: linked</string>
+    <string name="hud_linked">HUD: linked · %1$d classes · planner v%2$s</string>
+    <string name="hud_checking">Checking the HUD…</string>
+    <string name="hud_link">Link to the HUD</string>
+    <string name="hud_link_explain">On the computer, open the planner, then Classroom tools, 📱 Phone app. Scan its code with this phone\'s camera, or copy its link and paste it here.</string>
+    <string name="hud_link_go">Link</string>
+    <string name="hud_unlink">Unlink</string>
+    <string name="hud_link_bad">That isn\'t the planner\'s phone link. It starts yttranscripts://setup</string>
+    <string name="hud_linked_ok">Linked to the HUD: %d classes. Get a transcript, then tap 🎓 Make lesson for the HUD.</string>
+    <string name="hud_linked_later">The phone is linked, but the set-up couldn\'t be read yet.</string>
+    <string name="hud_needed">Link this phone to the HUD first: in the planner on the computer open Classroom tools, 📱 Phone app.</string>
+    <string name="no_google">Couldn\'t reach Google. Check the internet connection and try again.</string>
+    <string name="no_classes">The planner sent no classes.</string>
+    <string name="lesson_class">Class</string>
+    <string name="lesson_slot">Lesson slot (the planner uses the next empty one if this is taken)</string>
+    <string name="make_prompt">Make the prompt</string>
+    <string name="prompt_ready">Prompt copied</string>
+    <string name="prompt_steps">The lesson prompt (%d words) is on the clipboard.\n\n1. Open Gemini or Claude, paste the prompt (if it isn\'t there already) and send it.\n2. When the AI has written the lesson, copy its whole reply, or Share it to HUD Lessons. If Claude shows the lesson in a separate panel, use the copy button on that panel.\n3. Come back here: the lesson is offered by itself, then tap Send to HUD.</string>
+    <string name="open_gemini">Open Gemini</string>
+    <string name="share_prompt">Other app…</string>
+    <string name="open_claude">Open Claude</string>
+    <string name="paste_there">The prompt is on the clipboard: paste it into %s and send it.</string>
+    <string name="no_ai">Couldn\'t open %s. Open it yourself and paste the prompt.</string>
+    <string name="pending">Waiting for the AI\'s lesson: %1$s, Lesson %2$d\n%3$s</string>
+    <string name="paste_lesson">📋 Paste the AI\'s lesson</string>
+    <string name="pending_cancel">Cancel</string>
+    <string name="pending_cancelled">Cancelled</string>
+    <string name="not_lesson_title">That isn\'t a lesson yet</string>
+    <string name="not_lesson">The clipboard doesn\'t hold a lesson (it has no === S2 TASKS === part). In Gemini or Claude, copy the whole reply with its copy button (in Claude, the lesson panel\'s copy button if it shows one), then try again.</string>
+    <string name="send_title">Send to the HUD?</string>
+    <string name="send_explain">%1$s\n(%2$d words)\n\nIt goes to Google Drive, Classroom HUD, Lesson inbox. The planner adds it by itself while it is open: into its slot and onto the next empty period of the class.</string>
+    <string name="send_go">Send to HUD</string>
+    <string name="sending">Sending to the HUD…</string>
+    <string name="sent_title">Sent to the HUD</string>
+    <string name="sent">%s is in the Lesson inbox. The planner adds it within 2 minutes while it is open on the computer, or when it next opens.</string>
+    <string name="sent_short">Sent to the HUD: %s</string>
+    <string name="send_failed">Not sent</string>
 </resources>

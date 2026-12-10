@@ -24,7 +24,7 @@ public class LessonActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("main", MODE_PRIVATE);
-        name = getIntent().getStringExtra("name");
+        name = state != null && state.getString("name") != null ? state.getString("name") : getIntent().getStringExtra("name");
         String text = name == null ? null : new Store(this).read(name);
         if (text == null) {
             finish();
@@ -52,12 +52,35 @@ public class LessonActivity extends Activity {
         draw();
     }
 
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("name", name);
+    }
+
+    /** Back from the editor: show the lesson as it is now (its file name changes if it had none the Lesson inbox takes). */
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != 1) return;
+        if (data != null && data.getStringExtra("name") != null) name = data.getStringExtra("name");
+        String text = new Store(this).read(name);
+        if (text == null) {
+            finish();
+            return;
+        }
+        doc = LessonDoc.parse(text);
+        setTitle(LessonDoc.titleOf(name));
+        draw();
+    }
+
     private void draw() {
         web.loadDataWithBaseURL("https://lesson.local/", doc.html(name, answers), "text/html", "UTF-8", null);
     }
 
     @Override
     public boolean onCreateOptionsMenu(Menu m) {
+        m.add(0, 6, 0, "✏ Edit").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         m.add(0, 1, 0, "Answers").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         m.add(0, 2, 0, "A+").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         m.add(0, 3, 0, "A−").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
@@ -82,6 +105,9 @@ public class LessonActivity extends Activity {
             case 4:
                 String yt = doc.get("YouTube Link");
                 if (yt.startsWith("http")) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(yt)));
+                return true;
+            case 6:
+                startActivityForResult(new Intent(this, EditActivity.class).putExtra("name", name), 1);
                 return true;
             case 5:
                 startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")

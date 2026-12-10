@@ -72,11 +72,10 @@ public class MainActivity extends Activity {
         row.addView(button("📄 File", v -> pickFile()));
         row.addView(button("🔗 Link", v -> linkDialog()));
         box.addView(row);
-        Button hw = new Button(this);
-        hw.setText("📝 WordWall homework");
-        hw.setAllCaps(false);
-        hw.setOnClickListener(v -> startActivity(new Intent(this, HomeworkActivity.class)));
-        box.addView(hw);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.addView(button("➕ Make a lesson", v -> startActivity(new Intent(this, MakeActivity.class))));
+        row2.addView(button("📝 Homework", v -> startActivity(new Intent(this, HomeworkActivity.class))));
+        box.addView(row2);
         busy = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         busy.setIndeterminate(true);
         busy.setVisibility(View.GONE);
@@ -112,7 +111,8 @@ public class MainActivity extends Activity {
                 String cls = LessonDoc.classOf(it.name);
                 t1.setText((it.name.toLowerCase(Locale.ROOT).startsWith("worksheet") ? "Worksheet " : "Lesson ") + (n >= 0 ? n : "") + (cls.isEmpty() ? "" : " · " + cls) + " — " + LessonDoc.titleOf(it.name));
                 String where = it.source == Item.DRIVE ? "Google Drive" : it.source == Item.FOLDER ? "Folder" : "Saved on this phone";
-                t2.setText(where + (it.time > 0 ? " · " + DateFormat.format("d MMM yyyy, HH:mm", it.time) : ""));
+                boolean waiting = EditActivity.unsent(MainActivity.this).getBoolean(it.name, false);
+                t2.setText(waiting ? "✏ Edited on this phone, not sent to the HUD yet" : where + (it.time > 0 ? " · " + DateFormat.format("d MMM yyyy, HH:mm", it.time) : ""));
                 return v;
             }
         };
@@ -124,6 +124,7 @@ public class MainActivity extends Activity {
             new AlertDialog.Builder(this).setMessage("Delete the copy of " + it.name + " kept on this phone?")
                     .setPositiveButton("Delete", (d, w) -> {
                         store.delete(it.name);
+                        EditActivity.unsent(this).edit().remove(it.name).apply();
                         show();
                     }).setNegativeButton(android.R.string.cancel, null).show();
             return true;
@@ -182,8 +183,16 @@ public class MainActivity extends Activity {
             String t = i.getStringExtra(Intent.EXTRA_TEXT);
             if (s != null) openUri(s, null);
             else if (t != null && Bridge.parseLink(t) != null) linkTo(Bridge.parseLink(t));
+            else if (t != null && forMaking(t)) startActivity(new Intent(this, MakeActivity.class).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t));
             else if (t != null) openText("Shared lesson.txt", t);
         }
+    }
+
+    /** Shared text that belongs to ➕ Make a lesson: a YouTube video (from the YouTube app), or the AI's reply while a lesson is being made. */
+    private boolean forMaking(String t) {
+        boolean lesson = t.contains(LessonText.MARK);
+        if (!lesson && !YouTubeUrl.findAll(t).isEmpty()) return true;
+        return lesson && !getSharedPreferences("make", MODE_PRIVATE).getString("pendCls", "").isEmpty();
     }
 
     // ------------------------------------------------------------------ the list
@@ -316,6 +325,10 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ opening
 
     private void open(Item it) {
+        if (EditActivity.unsent(this).getBoolean(it.name, false) && store.read(it.name) != null) {      // edited here and not sent yet: the phone's copy is the newest
+            startActivity(new Intent(this, LessonActivity.class).putExtra("name", it.name));
+            return;
+        }
         if (it.source == Item.SAVED) {
             String t = store.read(it.name);
             if (t != null) openText(it.name, t);
