@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- So Gemini can go on writing a lesson while another app is on screen, and say when it is ready -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:allowBackup="true"
@@ -52,6 +57,11 @@
             android:launchMode="singleTop"
             android:theme="@style/AppTheme"
             android:windowSoftInputMode="adjustResize" />
+
+        <service
+            android:name=".WriteService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- ▶ YouTube inside the app, to find a video for a lesson -->
         <activity
