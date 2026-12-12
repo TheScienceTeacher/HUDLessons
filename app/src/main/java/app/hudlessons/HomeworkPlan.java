@@ -45,6 +45,25 @@ final class HomeworkPlan {
         t[i] = text == null ? "" : text;
     }
 
+    /** Puts a title in the class's first empty box. Returns the box (0–4), or -1 if it is already there or all five are full. */
+    int add(String cls, String title) {
+        String t = tidy(title);
+        if (t.isEmpty()) return -1;
+        for (String have : list(cls)) if (have.equalsIgnoreCase(t)) return -1;
+        for (int i = 0; i < MAX; i++) {
+            if (tidy(get(cls, i)).isEmpty()) {
+                set(cls, i, t);
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Free boxes left for a class. */
+    int free(String cls) {
+        return MAX - list(cls).size();
+    }
+
     void clear() {
         for (String[] t : titles.values()) java.util.Arrays.fill(t, null);
     }

@@ -20,6 +20,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.Switch;
@@ -51,6 +52,8 @@ public class HomeworkSetActivity extends Activity {
     private Switch tableView;
     private String formClass = "";
     private boolean sending;
+    private final List<Item> lessons = new ArrayList<>();
+    private TextView ideasNote;
 
     private int dp(int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -96,6 +99,20 @@ public class HomeworkSetActivity extends Activity {
         due.setPadding(0, dp(4), 0, dp(6));
         root.addView(due);
 
+        LinearLayout ideasRow = new LinearLayout(this);
+        ideasRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button fillWeek = new Button(this);
+        fillWeek.setText("💡 Fill from this week");
+        fillWeek.setAllCaps(false);
+        fillWeek.setOnClickListener(v -> fillAll());
+        ideasRow.addView(fillWeek);
+        ideasNote = new TextView(this);
+        ideasNote.setTextSize(12);
+        ideasNote.setTextColor(0xFF64748B);
+        ideasNote.setPadding(dp(8), 0, 0, 0);
+        ideasRow.addView(ideasNote, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(ideasRow);
+
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -130,6 +147,158 @@ public class HomeworkSetActivity extends Activity {
         setContentView(root);
         showLast();
         draw();
+        loadLessons();
+    }
+
+    // ------------------------------------------------------------------ ideas
+
+    /** The lesson files kept on the phone at once, then the Lesson inbox in Google Drive (their dates say which week they are from). */
+    private void loadLessons() {
+        lessons.addAll(new Store(this).list());
+        ideasNote.setText("Ideas from this week's lessons, or 📚 the textbook lists.");
+        Bridge b = new Bridge(this);
+        if (!b.linked()) return;
+        ideasNote.setText("Reading this week's lessons…");
+        worker.execute(() -> {
+            List<Item> got = null;
+            try {
+                got = b.list();
+            } catch (Exception ignored) {
+                // the phone's copies still give ideas
+            }
+            List<Item> g = got;
+            main.post(() -> {
+                if (isFinishing()) return;
+                if (g != null) lessons.addAll(g);
+                ideasNote.setText(g == null ? "Couldn't reach Google: ideas from the lessons kept on this phone." : "Tap a class (💡) for its lessons, or 📚 the textbook lists.");
+            });
+        });
+    }
+
+    /** Fills every class's empty boxes with the lessons it had this week. */
+    private void fillAll() {
+        Calendar now = Calendar.getInstance();
+        int added = 0, classes = 0;
+        for (String c : plan.classes()) {
+            HomeworkIdeas.Ideas i = HomeworkIdeas.forClass(lessons, c, now);
+            if (!i.thisWeek) continue;
+            int before = added;
+            for (String t : i.titles) if (plan.add(c, t) >= 0) added++;
+            if (added > before) classes++;
+        }
+        Toast.makeText(this, added == 0 ? "No new lessons from this week to add (boxes already typed are kept)."
+                : "Added " + added + " from this week's lessons to " + classes + (classes == 1 ? " class" : " classes") + ". Check them before sending.", Toast.LENGTH_LONG).show();
+        saveDraft();
+        draw();
+    }
+
+    /** 💡 for one class: tick this week's lessons to add them, or open the textbook list. */
+    private void ideas(String cls) {
+        HomeworkIdeas.Ideas i = HomeworkIdeas.forClass(lessons, cls, Calendar.getInstance());
+        AlertDialog.Builder d = new AlertDialog.Builder(this).setNeutralButton("📚 Lesson list", (x, w) -> pick(cls))
+                .setNegativeButton(android.R.string.cancel, null);
+        if (i.titles.isEmpty()) {
+            d.setTitle("💡 " + cls).setMessage("No lesson files for " + cls + " yet. Choose from the textbook lesson list instead.").show();
+            return;
+        }
+        String[] items = i.titles.toArray(new String[0]);
+        boolean[] on = new boolean[items.length];
+        List<String> have = plan.list(cls);
+        int room = plan.free(cls);
+        for (int k = 0; k < items.length; k++) {
+            boolean there = false;
+            for (String h : have) if (h.equalsIgnoreCase(items[k])) there = true;
+            on[k] = !there && room > 0;
+            if (on[k]) room--;
+        }
+        d.setTitle("💡 " + cls + (i.thisWeek ? ": this week's lessons" : ": latest lessons (none this week)"))
+                .setMultiChoiceItems(items, on, (x, k, checked) -> on[k] = checked)
+                .setPositiveButton("Add", (x, w) -> {
+                    int n = 0, full = 0;
+                    for (int k = 0; k < items.length; k++) {
+                        if (!on[k]) continue;
+                        if (plan.add(cls, items[k]) >= 0) n++;
+                        else if (plan.free(cls) == 0) full++;
+                    }
+                    if (full > 0) Toast.makeText(this, full + " not added: " + cls + " already has 5.", Toast.LENGTH_LONG).show();
+                    else if (n > 0) Toast.makeText(this, "Added " + n + " to " + cls + ".", Toast.LENGTH_SHORT).show();
+                    saveDraft();
+                    draw();
+                }).show();
+    }
+
+    /** 📚 The textbook lesson lists (Activate, GCSE Combined Science, OCR A Level Chemistry): tap lessons to add them. */
+    private void pick(String cls) {
+        List<Topics.Book> books = Topics.all();
+        SharedPreferences tp = getSharedPreferences("topics", MODE_PRIVATE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        Spinner book = new Spinner(this), chapter = new Spinner(this);
+        ListView list = new ListView(this);
+        List<String> names = new ArrayList<>();
+        for (Topics.Book b : books) names.add(b.name + " · " + b.count() + " lessons");
+        ArrayAdapter<String> ba = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, names);
+        ba.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        book.setAdapter(ba);
+        box.addView(book);
+        box.addView(chapter);
+        TextView note = new TextView(this);
+        note.setTextSize(13);
+        note.setPadding(0, dp(4), 0, dp(4));
+        box.addView(note);
+        box.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("📚 Homework for " + cls).setView(box)
+                .setPositiveButton("Done", null).create();
+        dialog.setOnDismissListener(x -> {
+            saveDraft();
+            draw();
+        });
+        Runnable count = () -> note.setText("Tap lessons to add them. " + plan.free(cls) + " of 5 boxes free for " + cls + ".");
+        String bookKey = "hwBook_" + HomeworkIdeas.key(cls), chKey = "hwChapter_" + HomeworkIdeas.key(cls);
+        int[] wantChapter = {tp.getInt(chKey, 0)};
+        Runnable fill = () -> {
+            Topics.Book b = books.get(book.getSelectedItemPosition());
+            List<String> shown = new ArrayList<>();
+            int c = chapter.getSelectedItemPosition();
+            if (c >= 0 && c < b.chapters.size()) shown.addAll(b.chapters.get(c).lessons);
+            list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, shown));
+        };
+        book.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                List<String> chapters = new ArrayList<>();
+                for (Topics.Chapter c : books.get(pos).chapters) chapters.add(c.name);
+                ArrayAdapter<String> ca = new ArrayAdapter<>(HomeworkSetActivity.this, android.R.layout.simple_spinner_item, chapters);
+                ca.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                chapter.setAdapter(ca);
+                if (wantChapter[0] > 0 && wantChapter[0] < chapters.size()) chapter.setSelection(wantChapter[0]);
+                wantChapter[0] = 0;
+                fill.run();
+            }
+            @Override public void onNothingSelected(AdapterView<?> p) { }
+        });
+        chapter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                fill.run();
+            }
+            @Override public void onNothingSelected(AdapterView<?> p) { }
+        });
+        list.setOnItemClickListener((p, v, pos, id) -> {
+            String lesson = Topics.plain((String) p.getItemAtPosition(pos));
+            tp.edit().putInt(bookKey, book.getSelectedItemPosition()).putInt(chKey, chapter.getSelectedItemPosition()).apply();
+            if (plan.free(cls) == 0) {
+                Toast.makeText(this, cls + " already has 5 homework titles.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (plan.add(cls, lesson) < 0) Toast.makeText(this, "Already there: " + lesson, Toast.LENGTH_SHORT).show();
+            else Toast.makeText(this, "Added: " + lesson, Toast.LENGTH_SHORT).show();
+            saveDraft();
+            count.run();
+        });
+        int start = tp.contains(bookKey) ? tp.getInt(bookKey, 0) : HomeworkIdeas.bookFor(cls, books);
+        if (start > 0 && start < books.size()) book.setSelection(start);
+        count.run();
+        dialog.show();
     }
 
     private void saveDraft() {
@@ -192,7 +361,10 @@ public class HomeworkSetActivity extends Activity {
         for (String c : classes) {
             TableRow r = new TableRow(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.addView(cell(c, true));
+            TextView name = cell(c + " 💡", true);
+            name.setTextColor(0xFF2563EB);
+            name.setOnClickListener(v -> ideas(c));
+            r.addView(name);
             for (int i = 0; i < HomeworkPlan.MAX; i++) r.addView(box(c, i, dp(170)));
             t.addView(r);
         }
@@ -227,6 +399,18 @@ public class HomeworkSetActivity extends Activity {
         int at = Math.max(0, classes.indexOf(formClass));
         pick.setSelection(at);
         col.addView(pick);
+        LinearLayout tools = new LinearLayout(this);
+        Button idea = new Button(this);
+        idea.setText("💡 This week's lessons");
+        idea.setAllCaps(false);
+        idea.setOnClickListener(v -> ideas(classes.get(Math.max(0, pick.getSelectedItemPosition()))));
+        tools.addView(idea);
+        Button book = new Button(this);
+        book.setText("📚 Lesson list");
+        book.setAllCaps(false);
+        book.setOnClickListener(v -> pick(classes.get(Math.max(0, pick.getSelectedItemPosition()))));
+        tools.addView(book);
+        col.addView(tools);
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
         col.addView(fields);
