@@ -52,6 +52,15 @@ public class HomeworkActivity extends Activity {
                 Uri u = r.getUrl();
                 if ("hw.local".equals(u.getHost())) {
                     String path = u.getPath() == null ? "" : u.getPath();
+                    List<String> parts = u.getPathSegments();
+                    if (parts.size() == 3 && "add".equals(parts.get(0))) {
+                        addStudent(parts.get(1), parts.get(2));
+                        return true;
+                    }
+                    if (parts.size() == 3 && "del".equals(parts.get(0))) {
+                        removeStudent(parts.get(1), parts.get(2));
+                        return true;
+                    }
                     cls = path.startsWith("/c/") ? Uri.decode(path.substring(3)) : "";
                     prefs.edit().putString("cls", cls).apply();
                     draw();
@@ -95,6 +104,45 @@ public class HomeworkActivity extends Activity {
         }
     }
 
+    /** Asks for the name (the typed one, to tidy up or make a full name), then adds the student to the class on this phone. */
+    private void addStudent(String c, String typed) {
+        android.widget.EditText name = new android.widget.EditText(this);
+        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        name.setText(HomeworkDoc.nice(typed));
+        name.setSelection(name.getText().length());
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, 0, pad, 0);
+        box.addView(name);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Add to " + c)
+                .setMessage("\"" + typed + "\" isn't on the class list. Add them as a student of " + c + "? Type their full name if you like: the first name must stay as they type it on WordWall.")
+                .setView(box)
+                .setPositiveButton("Add", (d, w) -> {
+                    String n = name.getText().toString().trim();
+                    if (HomeworkDoc.who(typed, java.util.Collections.singletonList(n)).isEmpty()) {
+                        android.widget.Toast.makeText(this, "Not added: \"" + typed + "\" wouldn't match \"" + n + "\".", android.widget.Toast.LENGTH_LONG).show();
+                    } else if (!doc.addStudent(c, n)) {
+                        android.widget.Toast.makeText(this, n + " is already in " + c + ".", android.widget.Toast.LENGTH_LONG).show();
+                    } else {
+                        prefs.edit().putString("extras", doc.writeExtras()).apply();
+                        android.widget.Toast.makeText(this, n + " added to " + c + " on this phone.", android.widget.Toast.LENGTH_SHORT).show();
+                        draw();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void removeStudent(String c, String n) {
+        new android.app.AlertDialog.Builder(this).setTitle("Remove " + n + "?")
+                .setMessage("Takes " + n + " off the " + c + " list on this phone. Their WordWall attempts go back under Names to check.")
+                .setPositiveButton("Remove", (d, w) -> {
+                    if (doc.removeStudent(c, n)) prefs.edit().putString("extras", doc.writeExtras()).apply();
+                    draw();
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
     private void draw() {
         web.loadDataWithBaseURL("https://hw.local/", doc.html(cls, status), "text/html", "UTF-8", null);
     }
@@ -110,6 +158,7 @@ public class HomeworkActivity extends Activity {
         } catch (RuntimeException e) {
             d = new HomeworkDoc();
         }
+        d.readExtras(prefs.getString("extras", ""));
         doc = d;
     }
 
@@ -121,6 +170,7 @@ public class HomeworkActivity extends Activity {
         worker.execute(() -> {
             String msg;
             HomeworkDoc d = new HomeworkDoc();
+            d.readExtras(prefs.getString("extras", ""));
             try {
                 Object setup = bridge.setup();
                 if (setup == null || !d.readSetup(setup)) {

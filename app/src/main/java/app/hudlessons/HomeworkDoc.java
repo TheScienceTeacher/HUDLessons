@@ -39,6 +39,65 @@ final class HomeworkDoc {
     final Map<String, Map<String, String>> paper = new HashMap<>();
     final Map<String, List<Sub>> res = new HashMap<>();
     final Map<String, String> errs = new HashMap<>();
+    /** Students added on this phone, by class: on top of the planner's class list (which the phone can't change). */
+    final Map<String, List<String>> extras = new HashMap<>();
+
+    /** The kept list of students added on the phone ({"11a3":["Zed"],…}). */
+    void readExtras(String kept) {
+        extras.clear();
+        try {
+            Object j = kept == null || kept.isEmpty() ? null : Json.parse(kept);
+            if (j instanceof Map) for (Map.Entry<?, ?> e : ((Map<?, ?>) j).entrySet()) {
+                List<String> names = new ArrayList<>();
+                if (e.getValue() instanceof List) for (Object n : (List<?>) e.getValue()) if (n instanceof String && !full((String) n).isEmpty()) names.add(((String) n).trim());
+                if (!names.isEmpty()) extras.put(String.valueOf(e.getKey()), names);
+            }
+        } catch (RuntimeException e) {
+            extras.clear();
+        }
+    }
+
+    String writeExtras() {
+        return Json.write(new LinkedHashMap<String, Object>(extras));
+    }
+
+    /** A typed name tidied up for the class list: "  zed  smith" becomes "Zed Smith". */
+    static String nice(String typed) {
+        StringBuilder b = new StringBuilder();
+        for (String w : (typed == null ? "" : typed).trim().split("\\s+")) {
+            if (w.isEmpty()) continue;
+            if (b.length() > 0) b.append(' ');
+            b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        }
+        return b.toString();
+    }
+
+    /** Adds a student to a class on this phone. False if the name is empty or already on the class list. */
+    boolean addStudent(String cls, String name) {
+        String n = name == null ? "" : name.trim();
+        if (full(n).isEmpty()) return false;
+        for (String L : rosters.getOrDefault(cls, new ArrayList<>())) if (full(L).equals(full(n))) return false;
+        List<String> mine = extras.computeIfAbsent(cls, k -> new ArrayList<>());
+        for (String L : mine) if (full(L).equals(full(n))) return false;
+        mine.add(n);
+        return true;
+    }
+
+    boolean removeStudent(String cls, String name) {
+        List<String> mine = extras.get(cls);
+        if (mine == null) return false;
+        boolean gone = mine.removeIf(L -> full(L).equals(full(name)));
+        if (mine.isEmpty()) extras.remove(cls);
+        return gone;
+    }
+
+    private static String link(String s) {
+        try {
+            return java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return "";
+        }
+    }
 
     private static final List<String> ORDER = Arrays.asList("7d", "7g", "8i", "9d", "10B4", "11a3", "12C");
 
@@ -163,12 +222,16 @@ final class HomeworkDoc {
         final Map<String, Integer> best = new HashMap<>(), time = new HashMap<>(), medal = new HashMap<>();
         int done, acc;
         String paper = "";
+        /** Added on this phone, not on the planner's class list. */
+        boolean extra;
     }
 
     static final class Odd {
         final String name, title;
         final int p;
         final String why;
+        /** Nobody on the class list has this name, so it can be added as a student. */
+        boolean canAdd;
 
         Odd(String name, String title, int p, String why) {
             this.name = name;
@@ -190,6 +253,15 @@ final class HomeworkDoc {
         Stats st = new Stats();
         for (Asg a : asg) if (a.c.equals(cls)) st.asg.add(a);
         List<String> list = new ArrayList<>(rosters.getOrDefault(cls, new ArrayList<>()));
+        List<String> added = new ArrayList<>();
+        if (!list.isEmpty()) for (String x : extras.getOrDefault(cls, new ArrayList<>())) {      // the students added on this phone
+            boolean there = false;
+            for (String L : list) if (full(L).equals(full(x))) there = true;                 // the planner has the name now
+            if (!there) {
+                list.add(x);
+                added.add(x);
+            }
+        }
         if (list.isEmpty()) {                                       // no class list from the planner: every name typed is a student
             st.noList = true;
             LinkedHashSet<String> seen = new LinkedHashSet<>();
@@ -204,6 +276,7 @@ final class HomeworkDoc {
         for (String L : list) {
             Row r = new Row();
             r.name = L;
+            r.extra = added.contains(L);
             by.put(L, r);
         }
         for (Asg a : st.asg) {
@@ -219,7 +292,9 @@ final class HomeworkDoc {
                         x.time.put(a.id, sec);
                     }
                 } else {
-                    st.odd.add(new Odd(s.name, a.t, p, m.isEmpty() ? "not on the class list" : "shared by " + m.size() + " students"));
+                    Odd o = new Odd(s.name, a.t, p, m.isEmpty() ? "not on the class list" : "shared by " + m.size() + " students");
+                    o.canAdd = m.isEmpty() && !st.noList && !full(s.name).isEmpty() && !s.name.equals("?");
+                    st.odd.add(o);
                 }
             }
         }
@@ -346,7 +421,7 @@ final class HomeworkDoc {
         for (int i = 1; i <= st.asg.size(); i++) b.append("<th class=\"c\">H").append(i).append("</th>");
         b.append("<th class=\"c\">Done</th></tr>");
         for (Row r : st.rows) {
-            b.append("<tr><th>").append(LessonDoc.esc(r.name)).append("</th>");
+            b.append("<tr><th>").append(LessonDoc.esc(r.name)).append(r.extra ? " ➕" : "").append("</th>");
             for (Asg a : st.asg) {
                 Integer p = r.best.get(a.id);
                 if (p == null) {
@@ -361,7 +436,7 @@ final class HomeworkDoc {
             }
             b.append("<td class=\"c\">").append(r.done).append("/").append(st.asg.size()).append("</td></tr>");
         }
-        b.append("</table></div><p class=\"small\">Best attempt of each student · 🥇🥈🥉 the three best scores (the quicker time wins a tie) · – not done · 📄 paper version given, 📄✓ paper version done.</p></div>");
+        b.append("</table></div><p class=\"small\">Best attempt of each student · 🥇🥈🥉 the three best scores (the quicker time wins a tie) · – not done · 📄 paper version given, 📄✓ paper version done · ➕ added on this phone.</p></div>");
 
         StringBuilder todo = new StringBuilder();
         k = 0;
@@ -375,8 +450,25 @@ final class HomeworkDoc {
 
         if (!st.odd.isEmpty()) {
             b.append("<div class=\"card\"><h2>Names to check</h2><table><tr><th>Typed</th><th>Homework</th><th class=\"c\">Score</th><th>Why</th></tr>");
-            for (Odd o : st.odd) b.append("<tr><td>").append(LessonDoc.esc(o.name)).append("</td><td>").append(LessonDoc.esc(o.title)).append("</td><td class=\"c\">").append(o.p).append("%</td><td>").append(LessonDoc.esc(o.why)).append("</td></tr>");
-            b.append("</table></div>");
+            boolean any = false;
+            for (Odd o : st.odd) {
+                b.append("<tr><td>").append(LessonDoc.esc(o.name)).append("</td><td>").append(LessonDoc.esc(o.title)).append("</td><td class=\"c\">").append(o.p).append("%</td><td>").append(LessonDoc.esc(o.why));
+                if (o.canAdd) {
+                    any = true;
+                    b.append("<br><a href=\"https://hw.local/add/").append(link(cls)).append("/").append(link(o.name)).append("\">➕ Add to ").append(LessonDoc.esc(cls)).append("</a>");
+                }
+                b.append("</td></tr>");
+            }
+            b.append("</table>");
+            if (any) b.append("<p class=\"small\">➕ Add puts the student on this class's list on the phone, so their homework is counted. You can type their full name first.</p>");
+            b.append("</div>");
+        }
+        List<String> mine = new ArrayList<>();
+        for (Row r : st.rows) if (r.extra) mine.add(r.name);
+        if (!mine.isEmpty()) {
+            b.append("<div class=\"card\"><h2>Added on this phone</h2>");
+            for (String n : mine) b.append("<p>").append(LessonDoc.esc(n)).append(" · <a href=\"https://hw.local/del/").append(link(cls)).append("/").append(link(n)).append("\">Remove</a></p>");
+            b.append("<p class=\"small\">These are on the phone only. Add them to the class in the planner as well, so the register, markbook and the H/W window have them; the phone then drops its own copy.</p></div>");
         }
         return b.append("</body></html>").toString();
     }
