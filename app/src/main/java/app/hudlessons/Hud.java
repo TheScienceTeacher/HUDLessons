@@ -56,6 +56,11 @@ final class Hud {
         }
     }
 
+    /** The text of the set-up read last time ("" if none yet): the timetable reads it. */
+    String setupText() {
+        return p.getString("setup", "");
+    }
+
     /** Reads the newest set-up the planner has left. */
     LessonText.Setup refresh() throws IOException, YouTubeClient.Problem {
         String u = url() + (url().contains("?") ? "&" : "?") + "a=phone&k=" + URLEncoder.encode(key(), "UTF-8");

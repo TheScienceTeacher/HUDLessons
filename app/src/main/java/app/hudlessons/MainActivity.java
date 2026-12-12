@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
         LinearLayout row2 = new LinearLayout(this);
         row2.addView(button("➕ Make a lesson", v -> startActivity(new Intent(this, MakeActivity.class).putExtra("browse", true))));
         row2.addView(button("📝 Homework", v -> startActivity(new Intent(this, HomeworkActivity.class))));
+        row2.addView(button("🗓 Timetable", v -> startActivity(new Intent(this, TimetableActivity.class))));
         box.addView(row2);
         busy = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         busy.setIndeterminate(true);
