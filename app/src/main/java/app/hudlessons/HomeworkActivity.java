@@ -212,6 +212,7 @@ public class HomeworkActivity extends Activity {
     @Override
     public boolean onCreateOptionsMenu(Menu m) {
         m.add(0, 1, 0, "⟳ Check now").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        m.add(0, 2, 0, "📝 Set homework").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         return true;
     }
 
@@ -219,6 +220,11 @@ public class HomeworkActivity extends Activity {
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == 1) {
             check();
+            return true;
+        }
+        if (item.getItemId() == 2) {
+            startActivity(new Intent(this, HomeworkSetActivity.class)
+                    .putStringArrayListExtra("classes", new java.util.ArrayList<>(doc.classes())));
             return true;
         }
         return super.onOptionsItemSelected(item);

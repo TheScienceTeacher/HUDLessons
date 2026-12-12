@@ -80,6 +80,12 @@ final class Hud {
         answer(request(url(), body));
     }
 
+    /** Leaves a small file in Google Drive / Classroom HUD / Phone scanner (a homework request, for example). */
+    void putFile(String name, String text) throws IOException, YouTubeClient.Problem {
+        String body = "{\"k\":" + Json.quote(key()) + ",\"a\":\"pput\",\"n\":" + Json.quote(name) + ",\"text\":" + Json.quote(text) + "}";
+        answer(request(url(), body));
+    }
+
     private static Object answer(String body) throws YouTubeClient.Problem {
         Object j;
         try {
