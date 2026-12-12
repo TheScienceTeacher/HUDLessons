@@ -37,4 +37,21 @@ public class TopicsTest {
         assertEquals("Relative mass A level chemistry OCR A", Topics.search(all.get(6), "2.2 Relative mass"));
         assertEquals("https://m.youtube.com/results?search_query=Relative+mass+A+level+chemistry+OCR+A", Topics.searchUrl(all.get(6), "2.2 Relative mass"));
     }
+
+    @Test
+    public void keepsOnlyTheKeywords() {
+        assertEquals("Cells", Topics.keywords("B1 1.1 Observing cells"));
+        assertEquals("Ions atoms isotopes", Topics.keywords("C1.7 Ions, atoms, and isotopes"));
+        assertEquals("Acids alkalis", Topics.keywords("C2 1.2 Acids and alkalis"));
+        assertEquals("Formation shapes complex ions", Topics.keywords("24.2 The formation and shapes of complex ions"));
+        assertEquals("Velocity–time graphs", Topics.keywords("P9.3 More about velocity–time graphs"));
+        assertEquals("Iodine/thiosulfate redox titrations", Topics.keywords("23.3 Iodine/thiosulfate redox titrations"));
+        assertEquals("Enthalpy changes", Topics.keywords("9.2 Measuring enthalpy changes"));
+        assertEquals("Electromagnetism", Topics.keywords("P3 2.8 Electromagnetism 1"));
+        assertEquals("D-block elements", Topics.keywords("24.1 d-block elements"));
+        assertEquals("Energy", Topics.keywords("P2 2.2 Energy adds up"));
+        assertEquals("Elements Group 1", Topics.keywords("C2 1.3 The elements of Group 1"));
+        assertEquals("pH weak acids", Topics.keywords("20.4 The pH of weak acids"));
+        for (Topics.Book b : Topics.all()) for (Topics.Chapter c : b.chapters) for (String l : c.lessons) assertTrue(l, !Topics.keywords(l).isEmpty());
+    }
 }
