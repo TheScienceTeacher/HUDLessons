@@ -560,12 +560,12 @@ public class MakeActivity extends Activity {
         box.addView(l2);
         EditText slot = new EditText(this);
         slot.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        slot.setText(String.valueOf(s.slotOf(s.classes.get(Math.max(0, last)))));
+        slot.setText(String.valueOf(nextSlot(s, s.classes.get(Math.max(0, last)))));
         box.addView(slot);
         cls.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                slot.setText(String.valueOf(s.slotOf(s.classes.get(position))));
+                slot.setText(String.valueOf(nextSlot(s, s.classes.get(position))));
             }
 
             @Override
@@ -581,7 +581,7 @@ public class MakeActivity extends Activity {
                     try {
                         n = Math.max(1, Integer.parseInt(slot.getText().toString().trim()));
                     } catch (NumberFormatException e) {
-                        n = s.slotOf(c);
+                        n = nextSlot(s, c);
                     }
                     prefs.edit().putString("lastClass", c).apply();
                     sendPrompt(it, s, c, n);
@@ -689,66 +689,87 @@ public class MakeActivity extends Activity {
         });
     }
 
-    /** Asks Gemini for the lesson and offers it to send, as if it had been pasted. If the model's name has been retired, the newest one is found and used. */
+    /**
+     * Asks Gemini for the lesson and offers it to send, as if it had been pasted. The writing carries on while other apps
+     * are used or the screen is off; if the model's name has been retired, the newest one is found and used.
+     */
     private void writeAuto(String prompt) {
-        final String key = prefs.getString("gemKey", ""), model = prefs.getString("gemModel", Gemini.DEFAULT_MODEL);
-        final AlertDialog wait = new AlertDialog.Builder(this).setTitle("✨ Writing the lesson…")
-                .setMessage("Gemini is writing it. This usually takes one to three minutes. Keep the app open.")
-                .setCancelable(false).setNegativeButton(android.R.string.cancel, null).show();
-        final boolean[] stopped = {false};
-        final Thread[] job = new Thread[1];
-        wait.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
-            stopped[0] = true;
-            if (job[0] != null) job[0].interrupt();
-            wait.dismiss();
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 77);   // to say when it's ready
+        try {
+            WriteService.start(this, prompt);
+        } catch (RuntimeException e) {
+            toast("The phone wouldn't let the writing start. Use copy and paste instead.");
             chooseAi(prompt);
-        });
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        job[0] = new Thread(() -> {
-            String reply = null, problem = null, used = model;
-            try {
-                try {
-                    reply = Gemini.generate(key, model, prompt);
-                } catch (Gemini.Problem p) {
-                    if (!p.gone) throw p;
-                    String better = Gemini.pick(Gemini.list(key));
-                    if (better == null || better.equals(model)) throw p;
-                    used = better;
-                    reply = Gemini.generate(key, better, prompt);
-                }
-            } catch (Gemini.Problem p) {
-                problem = p.getMessage();
-            } catch (java.net.SocketTimeoutException e) {
-                problem = "Gemini took too long to answer. Try again, or use copy and paste.";
-            } catch (Exception e) {
-                problem = getString(R.string.no_google);
-            }
-            final String r = reply, why = problem, m = used;
-            runOnUiThread(() -> {
-                getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                if (stopped[0] || isFinishing()) return;
-                wait.dismiss();
-                if (!m.equals(model) && r != null) prefs.edit().putString("gemModel", m).apply();
-                if (r == null) {
-                    new AlertDialog.Builder(this).setTitle("Not written").setMessage(why)
-                            .setPositiveButton("Copy and paste instead", (d, w) -> chooseAi(prompt))
-                            .setNeutralButton("Change the key", (d, w) -> keyDialog(prompt))
-                            .setNegativeButton(R.string.close, null).show();
-                    return;
-                }
-                lastClipSeen = r;
-                if (LessonText.lessonFrom(r) == null) {
-                    new AlertDialog.Builder(this).setTitle(R.string.not_lesson_title)
-                            .setMessage("Gemini answered, but not with a full lesson (" + Transcript.words(r) + " words, no " + LessonText.MARK + " part).")
-                            .setPositiveButton("Try again", (d, w) -> writeAuto(prompt))
-                            .setNeutralButton(R.string.view, (d, w) -> view("Gemini's answer", r))
-                            .setNegativeButton("Copy and paste instead", (d, w) -> chooseAi(prompt)).show();
-                    return;
-                }
-                receiveLesson(r);
-            });
-        });
-        job[0].start();
+            return;
+        }
+        showWriting();
+    }
+
+    private AlertDialog writing;
+
+    private void showWriting() {
+        if (writing != null && writing.isShowing()) return;
+        writing = new AlertDialog.Builder(this).setTitle("✨ Writing the lesson…")
+                .setMessage("Gemini is writing it. This usually takes one to three minutes.\n\nYou can use other apps or turn the screen off: "
+                        + "a notification tells you when it's ready.")
+                .setCancelable(false)
+                .setPositiveButton("Hide", null)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                    WriteService.cancel(this);
+                    chooseAi(prefs.getString("autoPrompt", ""));
+                }).show();
+    }
+
+    /** Shows what the background writing came back with, once. */
+    private void writingFinished() {
+        String state = WriteService.state(this);
+        if (WriteService.RUNNING.equals(state)) {
+            showWriting();
+            return;
+        }
+        if (writing != null && writing.isShowing()) writing.dismiss();
+        writing = null;
+        if (state.isEmpty()) return;
+        final String prompt = prefs.getString("autoPrompt", ""), r = prefs.getString("autoReply", null);
+        final String why = prefs.getString("autoProblem", getString(R.string.no_google));
+        WriteService.clear(this);
+        if (!WriteService.DONE.equals(state) || r == null) {
+            new AlertDialog.Builder(this).setTitle("Not written").setMessage(why)
+                    .setPositiveButton("Copy and paste instead", (d, w) -> chooseAi(prompt))
+                    .setNeutralButton("Change the key", (d, w) -> keyDialog(prompt))
+                    .setNegativeButton(R.string.close, null).show();
+            return;
+        }
+        lastClipSeen = r;
+        if (LessonText.lessonFrom(r) == null) {
+            new AlertDialog.Builder(this).setTitle(R.string.not_lesson_title)
+                    .setMessage("Gemini answered, but not with a full lesson (" + Transcript.words(r) + " words, no " + LessonText.MARK + " part).")
+                    .setPositiveButton("Try again", (d, w) -> writeAuto(prompt))
+                    .setNeutralButton(R.string.view, (d, w) -> view("Gemini's answer", r))
+                    .setNegativeButton("Copy and paste instead", (d, w) -> chooseAi(prompt)).show();
+            return;
+        }
+        receiveLesson(r);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        WriteService.onDone = () -> { if (!isFinishing()) writingFinished(); };
+        writingFinished();
+    }
+
+    @Override
+    protected void onPause() {
+        WriteService.onDone = null;
+        super.onPause();
+    }
+
+    /** The next lesson number for a class: the planner's, or one past the last lesson this phone sent if that is higher. */
+    private int nextSlot(LessonText.Setup s, String cls) {
+        return Math.max(s.slotOf(cls), prefs.getInt("used_" + cls, 0) + 1);
     }
 
     /** Hands the prompt to an AI app (Gemini or Claude): shared straight into it if it takes shared text, otherwise the app (or its website) opens and the prompt is pasted from the clipboard. */
@@ -843,6 +864,8 @@ public class MakeActivity extends Activity {
         }
         status.setText(R.string.sending);
         busy.setVisibility(View.VISIBLE);
+        final String sentCls = prefs.getString("pendCls", "");
+        final int sentSlot = prefs.getInt("pendSlot", 0);
         worker.execute(() -> {
             String msg;
             boolean ok = false;
@@ -862,6 +885,9 @@ public class MakeActivity extends Activity {
                 busy.setVisibility(running ? View.VISIBLE : View.GONE);
                 status.setText(done ? getString(R.string.sent_short, title.isEmpty() ? name : title) : "");
                 if (done) {
+                    // The planner only learns of this lesson when it is next open, so the phone remembers the number is taken.
+                    if (!sentCls.isEmpty() && sentSlot > prefs.getInt("used_" + sentCls, 0))
+                        prefs.edit().putInt("used_" + sentCls, sentSlot).apply();
                     clearPending();
                 }
                 new AlertDialog.Builder(this).setTitle(done ? R.string.sent_title : R.string.send_failed).setMessage(m)
