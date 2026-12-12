@@ -221,6 +221,73 @@ public class YouTubeActivity extends Activity {
         finish();
     }
 
+    /** 📚 Lessons: pick a textbook, a chapter and a lesson title, and YouTube is searched for it. */
+    private void pickLesson() {
+        final java.util.List<Topics.Book> books = Topics.all();
+        final android.content.SharedPreferences prefs = getSharedPreferences("topics", MODE_PRIVATE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        final android.widget.Spinner book = new android.widget.Spinner(this), chapter = new android.widget.Spinner(this);
+        final android.widget.ListView list = new android.widget.ListView(this);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (Topics.Book b : books) names.add(b.name + " · " + b.count() + " lessons");
+        android.widget.ArrayAdapter<String> ba = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_item, names);
+        ba.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        book.setAdapter(ba);
+        box.addView(book);
+        box.addView(chapter);
+        box.addView(list, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320)));
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle("📚 Search for a lesson").setView(box)
+                .setNegativeButton(android.R.string.cancel, null).create();
+        final int[] wantChapter = {prefs.getInt("chapter", 0)};
+        final Runnable fill = () -> {
+            Topics.Book b = books.get(book.getSelectedItemPosition());
+            java.util.List<String> shown = new java.util.ArrayList<>();
+            int c = chapter.getSelectedItemPosition();
+            if (c >= 0 && c < b.chapters.size()) shown.addAll(b.chapters.get(c).lessons);
+            list.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, shown));
+        };
+        book.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                java.util.List<String> chapters = new java.util.ArrayList<>();
+                for (Topics.Chapter c : books.get(pos).chapters) chapters.add(c.name);
+                android.widget.ArrayAdapter<String> ca = new android.widget.ArrayAdapter<>(YouTubeActivity.this, android.R.layout.simple_spinner_item, chapters);
+                ca.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                chapter.setAdapter(ca);
+                if (wantChapter[0] > 0 && wantChapter[0] < chapters.size()) chapter.setSelection(wantChapter[0]);
+                wantChapter[0] = 0;                       // only the first time: the chapter last used
+                fill.run();
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> p) {
+            }
+        });
+        chapter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                fill.run();
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> p) {
+            }
+        });
+        list.setOnItemClickListener((p, v, pos, id) -> {
+            Topics.Book b = books.get(book.getSelectedItemPosition());
+            String lesson = (String) p.getItemAtPosition(pos);
+            prefs.edit().putInt("book", book.getSelectedItemPosition()).putInt("chapter", chapter.getSelectedItemPosition()).apply();
+            dialog.dismiss();
+            setTitle("▶ " + lesson);
+            web.loadUrl(Topics.searchUrl(b, lesson));
+        });
+        int lastBook = prefs.getInt("book", 0);
+        if (lastBook > 0 && lastBook < books.size()) book.setSelection(lastBook);
+        dialog.show();
+    }
+
     private void leaveFull() {
         if (fullView == null) return;
         full.removeView(fullView);
@@ -235,6 +302,7 @@ public class YouTubeActivity extends Activity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu m) {
+        m.add(0, 4, 0, "📚 Lessons").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         m.add(0, 1, 0, "🏠 Home").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         m.add(0, 2, 0, "↻ Reload");
         m.add(0, 3, 0, "✖ Close");
@@ -253,6 +321,9 @@ public class YouTubeActivity extends Activity {
                 return true;
             case 3:
                 finish();
+                return true;
+            case 4:
+                pickLesson();
                 return true;
             default:
                 return super.onOptionsItemSelected(item);
