@@ -50,6 +50,12 @@
             android:name=".HomeworkActivity"
             android:exported="false" />
 
+        <!-- 📝 Set homework: up to 5 titles for each class, sent to the homework maker on the computer -->
+        <activity
+            android:name=".HomeworkSetActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- ➕ Make a lesson: a YouTube video's transcript, the planner's AI prompt, and the finished lesson sent to the HUD -->
         <activity
             android:name=".MakeActivity"
