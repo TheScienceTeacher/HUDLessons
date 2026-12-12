@@ -254,7 +254,7 @@ public class HomeworkSetActivity extends Activity {
             saveDraft();
             draw();
         });
-        Runnable count = () -> note.setText("Tap lessons to add them. " + plan.free(cls) + " of 5 boxes free for " + cls + ".");
+        Runnable count = () -> note.setText("Tap lessons to add them (as keywords, for WordWall). " + plan.free(cls) + " of 5 boxes free for " + cls + ".");
         String bookKey = "hwBook_" + HomeworkIdeas.key(cls), chKey = "hwChapter_" + HomeworkIdeas.key(cls);
         int[] wantChapter = {tp.getInt(chKey, 0)};
         Runnable fill = () -> {
@@ -284,7 +284,7 @@ public class HomeworkSetActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> p) { }
         });
         list.setOnItemClickListener((p, v, pos, id) -> {
-            String lesson = Topics.plain((String) p.getItemAtPosition(pos));
+            String lesson = Topics.keywords((String) p.getItemAtPosition(pos));
             tp.edit().putInt(bookKey, book.getSelectedItemPosition()).putInt(chKey, chapter.getSelectedItemPosition()).apply();
             if (plan.free(cls) == 0) {
                 Toast.makeText(this, cls + " already has 5 homework titles.", Toast.LENGTH_SHORT).show();
@@ -349,27 +349,52 @@ public class HomeworkSetActivity extends Activity {
         saveDraft();
     }
 
-    /** Every class at once: a row for each class, a column for each homework. Slide sideways to see all five. */
+    /**
+     * Every class at once: a row for each class, a column for each homework. The class names stay pinned on the left
+     * while the homework boxes slide sideways, so the group is always on screen.
+     */
     private void drawTable(List<String> classes) {
+        int rowH = dp(54), headH = dp(34);
         ScrollView down = new ScrollView(this);
-        HorizontalScrollView across = new HorizontalScrollView(this);
-        TableLayout t = new TableLayout(this);
-        TableRow head = new TableRow(this);
-        head.addView(cell("Class", true));
-        for (int i = 0; i < HomeworkPlan.MAX; i++) head.addView(cell("Homework " + (i + 1), true));
-        t.addView(head);
+        LinearLayout both = new LinearLayout(this);
+        both.setOrientation(LinearLayout.HORIZONTAL);
+
+        LinearLayout names = new LinearLayout(this);                  // pinned
+        names.setOrientation(LinearLayout.VERTICAL);
+        names.setBackgroundColor(0xFFE2E8F0);
+        names.setPadding(0, 0, dp(2), 0);
+        TextView head = cell("Class", true);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        names.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, headH));
         for (String c : classes) {
-            TableRow r = new TableRow(this);
-            r.setGravity(Gravity.CENTER_VERTICAL);
             TextView name = cell(c + " 💡", true);
-            name.setTextColor(0xFF2563EB);
+            name.setTextColor(0xFF1D4ED8);
+            name.setGravity(Gravity.CENTER_VERTICAL);
+            name.setMinWidth(dp(72));
             name.setOnClickListener(v -> ideas(c));
-            r.addView(name);
-            for (int i = 0; i < HomeworkPlan.MAX; i++) r.addView(box(c, i, dp(170)));
-            t.addView(r);
+            names.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, rowH));
         }
-        across.addView(t);
-        down.addView(across);
+        both.addView(names, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        HorizontalScrollView across = new HorizontalScrollView(this);  // slides
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout heads = new LinearLayout(this);
+        for (int i = 0; i < HomeworkPlan.MAX; i++) {
+            TextView h = cell("Homework " + (i + 1), true);
+            h.setGravity(Gravity.CENTER_VERTICAL);
+            heads.addView(h, new LinearLayout.LayoutParams(dp(180), headH));
+        }
+        grid.addView(heads);
+        for (String c : classes) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            for (int i = 0; i < HomeworkPlan.MAX; i++) r.addView(box(c, i, 0), new LinearLayout.LayoutParams(dp(180), rowH));
+            grid.addView(r);
+        }
+        across.addView(grid);
+        both.addView(across, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        down.addView(both);
         body.addView(down, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
