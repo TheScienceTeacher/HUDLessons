@@ -60,4 +60,38 @@ public class HomeworkDocTest {
         assertTrue(c.contains("Names to check"));
         assertEquals("Sun 13 Dec", HomeworkDoc.due("2026-12-13"));
     }
+
+    @Test
+    public void addsAStudentFromASubmission() {
+        HomeworkDoc d = doc();
+        String before = d.html("11a3", "");
+        assertTrue(before.contains("https://hw.local/add/11a3/Zed"));
+        assertTrue(!before.contains("add/11a3/Maria"));                  // a shared name can't be added, only one nobody has
+        assertEquals("Zed Smith", HomeworkDoc.nice("  zed   smith "));
+        assertTrue(d.addStudent("11a3", "Zed Smith"));
+        assertTrue(!d.addStudent("11a3", "zed smith"));                  // already added
+        assertTrue(!d.addStudent("11a3", "Ben Smith"));                  // on the planner's list
+        assertTrue(!d.addStudent("11a3", "  "));
+        HomeworkDoc.Stats st = d.stats("11a3");
+        assertEquals(5, st.rows.size());
+        HomeworkDoc.Row zed = st.rows.get(4);
+        assertTrue(zed.extra);
+        assertEquals(90, (int) zed.best.get("58163401"));
+        assertEquals(2, (int) zed.medal.get("58163401"));              // 90% is second to Amira's 100%
+        assertEquals(1, st.odd.size());                                  // only the shared "Maria" is left to check
+        assertEquals(10, st.poss);
+        String after = d.html("11a3", "");
+        assertTrue(after.contains("Zed Smith ➕"));
+        assertTrue(after.contains("https://hw.local/del/11a3/Zed%20Smith"));
+        HomeworkDoc again = doc();                                       // kept, and read back
+        again.readExtras(d.writeExtras());
+        assertEquals(5, again.stats("11a3").rows.size());
+        again.rosters.get("11a3").add("Zed Smith");                      // the planner has the student now: no second copy
+        assertEquals(5, again.stats("11a3").rows.size());
+        assertTrue(!again.stats("11a3").rows.get(4).extra);
+        assertTrue(d.removeStudent("11a3", "Zed Smith"));
+        assertEquals(4, d.stats("11a3").rows.size());
+        assertEquals("{}", d.writeExtras());
+        assertTrue(!d.html("9d", "").contains("hw.local/add/"));         // no class list from the planner: nothing to add to
+    }
 }
