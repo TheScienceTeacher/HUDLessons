@@ -282,11 +282,17 @@ public class TimetableActivity extends Activity {
         }
         List<String> items = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
+        if (!l.planned()) {
+            items.add("✏ Plan a lesson here");
+            acts.add(() -> planHere(l));
+        }
         if (l.planned()) {
             items.add("⇄ Move to another " + l.cls + " lesson…");
             acts.add(() -> pickTarget(l));
             items.add("⏭ Push back one lesson (this and the later " + l.cls + " lessons)");
             acts.add(() -> confirmPush(l));
+            items.add("✏ Plan a new lesson here (this one and the later " + l.cls + " lessons move back one)");
+            acts.add(() -> planHere(l));
         } else {
             items.add("⇄ Bring a " + l.cls + " lesson here…");
             acts.add(() -> pickTarget(l));
@@ -294,6 +300,17 @@ public class TimetableActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(l.cls + " · " + label(l))
                 .setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run())
                 .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    /**
+     * ✏ Plan a lesson for this period: the lesson maker opens on YouTube with the class and the period already chosen. The lesson file
+     * carries a "Plan For:" line, and the planner's Lesson inbox puts the lesson in this period (a lesson already there moves back one,
+     * with the class's later lessons) instead of the next free period.
+     */
+    private void planHere(Timetable.Lesson l) {
+        startActivity(new android.content.Intent(this, MakeActivity.class).putExtra("browse", true)
+                .putExtra("planCls", l.cls).putExtra("planDate", l.date).putExtra("planPeriod", l.period)
+                .putExtra("planLabel", label(l).split(" — ")[0]).putExtra("planBumps", l.planned() ? l.what() : ""));
     }
 
     /** The other lessons of the class; picking one swaps the two (a lesson moved onto an empty period leaves its own period empty). */

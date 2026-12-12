@@ -69,6 +69,40 @@ public class MakeActivity extends Activity {
     private boolean running;
     private Hud hud;
     private TextView hudStatus;
+    private TextView planFor;
+
+    // ------------------------------------------------------------------ planning for one period (from 🗓 Timetable)
+
+    private boolean planning() {
+        return !prefs.getString("planCls", "").isEmpty();
+    }
+
+    private String planText() {
+        String s = "📅 For " + prefs.getString("planCls", "") + " · " + prefs.getString("planLabel", "");
+        String b = prefs.getString("planBumps", "");
+        return b.isEmpty() ? s : s + "\n(\"" + b + "\" and the later " + prefs.getString("planCls", "") + " lessons move back one)";
+    }
+
+    private void showPlanFor() {
+        if (planFor == null) return;
+        planFor.setVisibility(planning() ? View.VISIBLE : View.GONE);
+        if (planning()) planFor.setText(planText() + "  ✕");
+    }
+
+    private void clearPlan() {
+        prefs.edit().remove("planCls").remove("planDate").remove("planPeriod").remove("planLabel").remove("planBumps").apply();
+        showPlanFor();
+    }
+
+    /** The lesson text with a "Plan For: <date> | <period>" line after its Class line, so the planner puts it in that period. */
+    static String withPlanFor(String lesson, String date, String period) {
+        if (date == null || date.isEmpty() || period == null || period.isEmpty()) return lesson;
+        String line = "Plan For: " + date + " | " + period;
+        String l = lesson.replaceAll("(?m)^Plan For:.*\\R?", "");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^\\**Class:.*$").matcher(l);
+        if (m.find()) return l.substring(0, m.end()) + "\n" + line + l.substring(m.end());
+        return line + "\n" + l;
+    }
     private View pendingBox;
     private TextView pendingText;
     private String lastClipSeen = "";
@@ -103,6 +137,15 @@ public class MakeActivity extends Activity {
         });
         showHud();
         showPending();
+        planFor = new TextView(this);
+        planFor.setPadding(dp(12), dp(8), dp(12), dp(8));
+        planFor.setTextColor(0xFF1B5E20);
+        planFor.setBackgroundColor(0xFFE8F5E9);
+        planFor.setTypeface(null, Typeface.BOLD);
+        planFor.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Planning for one period")
+                .setMessage(planText() + "\n\nThe lesson you make next goes in this period.")
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton("Don't plan for it", (d, w) -> clearPlan()).show());
 
         ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, LANG_NAMES);
         ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -136,12 +179,17 @@ public class MakeActivity extends Activity {
         find.getBackground().setTint(0xFFC4302B);
         find.setOnClickListener(v -> browse());
         android.view.ViewGroup col = (android.view.ViewGroup) ((android.view.ViewGroup) findViewById(android.R.id.content)).getChildAt(0);
-        if (col instanceof ScrollView && ((ScrollView) col).getChildAt(0) instanceof LinearLayout) ((LinearLayout) ((ScrollView) col).getChildAt(0)).addView(find, 2);
+        if (col instanceof ScrollView && ((ScrollView) col).getChildAt(0) instanceof LinearLayout) {
+            ((LinearLayout) ((ScrollView) col).getChildAt(0)).addView(find, 2);
+            ((LinearLayout) ((ScrollView) col).getChildAt(0)).addView(planFor, 0);
+        }
+        showPlanFor();
         if (state == null && getIntent().getBooleanExtra("browse", false)) browse();
         findViewById(R.id.copyAll).setOnClickListener(v -> copy(allText(), "transcripts"));
         findViewById(R.id.shareAll).setOnClickListener(v -> share(allText(), "YouTube transcripts"));
         findViewById(R.id.saveAll).setOnClickListener(v -> save(allText(), "YouTube transcripts"));
         findViewById(R.id.history).setOnClickListener(v -> showHistory());
+        if (state == null && getIntent().getStringExtra("planCls") == null) clearPlan();   // opened on its own: no period from an earlier visit
         handle(getIntent());
     }
 
@@ -182,6 +230,13 @@ public class MakeActivity extends Activity {
     private void handle(Intent intent) {
         if (intent == null) {
             return;
+        }
+        if (intent.getStringExtra("planCls") != null && !intent.getBooleanExtra("planTaken", false)) {
+            intent.putExtra("planTaken", true);                    // only once, not again when the screen turns
+            prefs.edit().putString("planCls", intent.getStringExtra("planCls")).putString("planDate", intent.getStringExtra("planDate"))
+                    .putString("planPeriod", intent.getStringExtra("planPeriod")).putString("planLabel", intent.getStringExtra("planLabel"))
+                    .putString("planBumps", intent.getStringExtra("planBumps")).apply();
+            showPlanFor();
         }
         String text = null;
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
@@ -551,7 +606,12 @@ public class MakeActivity extends Activity {
         ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, s.classes);
         ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         cls.setAdapter(ad);
-        int last = s.classes.indexOf(prefs.getString("lastClass", ""));
+        int last = s.classes.indexOf(planning() ? prefs.getString("planCls", "") : prefs.getString("lastClass", ""));
+        if (planning() && last < 0) {
+            toast(prefs.getString("planCls", "") + " is not in the planner's class list, so the period was left out.");
+            clearPlan();
+            last = s.classes.indexOf(prefs.getString("lastClass", ""));
+        }
         cls.setSelection(Math.max(0, last));
         box.addView(cls);
         TextView l2 = new TextView(this);
@@ -572,6 +632,13 @@ public class MakeActivity extends Activity {
             public void onNothingSelected(android.widget.AdapterView<?> parent) {
             }
         });
+        if (planning()) {
+            TextView pf = new TextView(this);
+            pf.setText(planText() + "\n(choose another class to put it on the next free period instead)");
+            pf.setPadding(0, dp(10), 0, 0);
+            pf.setTextColor(0xFF1B5E20);
+            box.addView(pf);
+        }
         new AlertDialog.Builder(this)
                 .setTitle(it.result.title)
                 .setView(box)
@@ -594,7 +661,15 @@ public class MakeActivity extends Activity {
         Transcript.Options o = new Transcript.Options();                 // the transcript as the planner wants it: cleaned, in paragraphs, no times
         String prompt = LessonText.prompt(s, cls, slot, YouTubeUrl.watchUrl(it.id), Transcript.format(it.result.cues, o));
         getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Lesson prompt", prompt));
-        prefs.edit().putString("pendCls", cls).putInt("pendSlot", slot).putString("pendTitle", it.result.title).apply();
+        SharedPreferences.Editor e = prefs.edit().putString("pendCls", cls).putInt("pendSlot", slot).putString("pendTitle", it.result.title);
+        if (planning() && cls.equals(prefs.getString("planCls", ""))) {
+            e.putString("pendDate", prefs.getString("planDate", "")).putString("pendPeriod", prefs.getString("planPeriod", ""))
+                    .putString("pendLabel", prefs.getString("planLabel", ""));
+        } else {
+            e.remove("pendDate").remove("pendPeriod").remove("pendLabel");
+        }
+        e.apply();
+        clearPlan();
         lastClipSeen = prompt;
         showPending();
         chooseAi(prompt);
@@ -801,11 +876,13 @@ public class MakeActivity extends Activity {
             return;
         }
         pendingBox.setVisibility(View.VISIBLE);
-        pendingText.setText(getString(R.string.pending, prefs.getString("pendCls", ""), prefs.getInt("pendSlot", 1), prefs.getString("pendTitle", "")));
+        String when = prefs.getString("pendLabel", "");
+        pendingText.setText(getString(R.string.pending, prefs.getString("pendCls", ""), prefs.getInt("pendSlot", 1), prefs.getString("pendTitle", ""))
+                + (when.isEmpty() ? "" : "\n📅 For " + when));
     }
 
     private void clearPending() {
-        prefs.edit().remove("pendCls").remove("pendSlot").remove("pendTitle").apply();
+        prefs.edit().remove("pendCls").remove("pendSlot").remove("pendTitle").remove("pendDate").remove("pendPeriod").remove("pendLabel").apply();
         showPending();
     }
 
@@ -840,7 +917,9 @@ public class MakeActivity extends Activity {
 
     /** The AI's reply: find the lesson in it, name the file, and send it to the Lesson inbox. */
     private void receiveLesson(String reply) {
-        String lesson = LessonText.lessonFrom(reply);
+        String found = LessonText.lessonFrom(reply);
+        String lesson = found == null ? null : withPlanFor(found, prefs.getString("pendDate", ""), prefs.getString("pendPeriod", ""));
+        final String forWhen = prefs.getString("pendLabel", "");
         if (lesson == null) {
             new AlertDialog.Builder(this).setTitle(R.string.not_lesson_title).setMessage(R.string.not_lesson).setPositiveButton(android.R.string.ok, null).show();
             return;
@@ -850,7 +929,8 @@ public class MakeActivity extends Activity {
         String title = LessonText.field(lesson, "Title");
         new AlertDialog.Builder(this)
                 .setTitle(R.string.send_title)
-                .setMessage(getString(R.string.send_explain, name, Transcript.words(lesson)))
+                .setMessage(getString(R.string.send_explain, name, Transcript.words(lesson))
+                        + (forWhen.isEmpty() ? "" : "\n\n📅 It goes in " + prefs.getString("pendCls", "") + " · " + forWhen + " when the planner adds it."))
                 .setPositiveButton(R.string.send_go, (d, w) -> sendLesson(name, lesson, title))
                 .setNeutralButton(R.string.view, (d, w) -> view(title.isEmpty() ? name : title, lesson))
                 .setNegativeButton(android.R.string.cancel, null)
