@@ -10,8 +10,8 @@ android {
         applicationId 'app.hudlessons'
         minSdk 26
         targetSdk 34
-        versionCode 11
-        versionName '2.9'
+        versionCode 12
+        versionName '3.0'
     }
 
     // The same key every build, so a new APK installs over the old one (keystore.b64 is decoded by the workflow).
