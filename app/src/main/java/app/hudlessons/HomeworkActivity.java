@@ -32,6 +32,8 @@ public class HomeworkActivity extends Activity {
     private String cls = "";
     private String status = "";
     private HomeworkDoc doc = new HomeworkDoc();
+    /** The homework Gemini is writing an analysis of now. */
+    private final java.util.Set<String> writing = new java.util.HashSet<>();
     private boolean busy;
 
     @Override
@@ -55,6 +57,20 @@ public class HomeworkActivity extends Activity {
                     List<String> parts = u.getPathSegments();
                     if (parts.size() == 3 && "add".equals(parts.get(0))) {
                         addStudent(parts.get(1), parts.get(2));
+                        return true;
+                    }
+                    if (parts.size() == 3 && "flag".equals(parts.get(0))) {
+                        try {
+                            int s = Math.max(1, Math.min(600, Integer.parseInt(parts.get(2))));
+                            prefs.edit().putInt("flagSecs", s).apply();
+                        } catch (NumberFormatException ignored) {
+                            // a broken link: keep the time
+                        }
+                        draw();
+                        return true;
+                    }
+                    if (parts.size() == 3 && "ai".equals(parts.get(0))) {
+                        analyse(parts.get(1), parts.get(2));
                         return true;
                     }
                     if (parts.size() == 3 && "del".equals(parts.get(0))) {
@@ -143,7 +159,56 @@ public class HomeworkActivity extends Activity {
                 .setNegativeButton(android.R.string.cancel, null).show();
     }
 
+    /** Strengths, weaknesses and misconceptions for one homework, written by Gemini with the key from 🎓 Make lesson. */
+    private void analyse(String c, String id) {
+        HomeworkDoc.Asg asg = null;
+        for (HomeworkDoc.Asg a : doc.stats(c).asg) if (a.id.equals(id)) asg = a;
+        if (asg == null || writing.contains(id)) return;
+        SharedPreferences make = getSharedPreferences("make", MODE_PRIVATE);
+        String key = make.getString("gemKey", "").trim();
+        if (key.isEmpty()) {
+            android.widget.Toast.makeText(this, "Add your Gemini key in 🎓 Make lesson first.", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        String model = make.getString("gemModel", Gemini.DEFAULT_MODEL);
+        doc.flagSecs = prefs.getInt("flagSecs", 15);
+        String prompt = doc.aiPrompt(c, asg);
+        writing.add(id);
+        draw();
+        worker.execute(() -> {
+            String text = null, err = null;
+            try {
+                try {
+                    text = Gemini.generate(key, model, prompt);
+                } catch (Gemini.Problem p) {
+                    if (!p.gone) throw p;
+                    String m2 = Gemini.pick(Gemini.list(key));
+                    make.edit().putString("gemModel", m2).apply();
+                    text = Gemini.generate(key, m2, prompt);
+                }
+            } catch (Gemini.Problem p) {
+                err = p.getMessage();
+            } catch (Exception e) {
+                err = "Couldn't reach Gemini. Check the internet and try again.";
+            }
+            final String t = text, er = err;
+            runOnUiThread(() -> {
+                writing.remove(id);
+                if (t != null && !t.trim().isEmpty()) prefs.edit().putString("ai_" + id, t.trim()).apply();
+                else android.widget.Toast.makeText(this, er != null ? er : "Gemini sent nothing back. Try again.", android.widget.Toast.LENGTH_LONG).show();
+                draw();
+            });
+        });
+    }
+
     private void draw() {
+        doc.flagSecs = prefs.getInt("flagSecs", 15);
+        doc.analysis.clear();
+        for (java.util.Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
+            if (e.getKey().startsWith("ai_") && e.getValue() instanceof String) doc.analysis.put(e.getKey().substring(3), (String) e.getValue());
+        }
+        doc.writing.clear();
+        doc.writing.addAll(writing);
         web.loadDataWithBaseURL("https://hw.local/", doc.html(cls, status), "text/html", "UTF-8", null);
     }
 
