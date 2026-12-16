@@ -48,6 +48,7 @@ public class YouTubeActivity extends Activity {
     private ProgressBar loading;
     private TextView info;
     private Button use;
+    private Worksheet sheet;               // 🖼 the worksheet maker
     private String shownId = "";          // the video the bar is about
     private boolean hasTranscript;
     private int checkNo;
@@ -157,7 +158,13 @@ public class YouTubeActivity extends Activity {
         use.setEnabled(false);
         use.setOnClickListener(v -> choose());
         bar.addView(use);
+        Button ws = new Button(this);
+        ws.setAllCaps(false);
+        ws.setTypeface(null, Typeface.BOLD);
+        ws.setOnClickListener(v -> sheet.tap(!shownId.isEmpty()));
+        bar.addView(ws);
         root.addView(bar);
+        sheet = new Worksheet(this, web, info, ws, worker);
         setContentView(root);
 
         if (state != null) web.restoreState(state);
@@ -181,6 +188,10 @@ public class YouTubeActivity extends Activity {
         shownId = id;
         hasTranscript = false;
         final int no = ++checkNo;
+        if (sheet != null && sheet.busy()) {              // making a worksheet: its instructions stay in the bar
+            use.setEnabled(!id.isEmpty());
+            return;
+        }
         if (id.isEmpty()) {
             info.setText("Find a video and open it.");
             info.setTextColor(0xFFE2E8F0);
@@ -304,6 +315,7 @@ public class YouTubeActivity extends Activity {
     public boolean onCreateOptionsMenu(Menu m) {
         m.add(0, 4, 0, "📚 Lessons").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         m.add(0, 1, 0, "🏠 Home").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        m.add(0, 5, 0, "🖼 New worksheet");
         m.add(0, 2, 0, "↻ Reload");
         m.add(0, 3, 0, "✖ Close");
         return true;
@@ -324,6 +336,9 @@ public class YouTubeActivity extends Activity {
                 return true;
             case 4:
                 pickLesson();
+                return true;
+            case 5:
+                sheet.reset();
                 return true;
             default:
                 return super.onOptionsItemSelected(item);
@@ -358,7 +373,14 @@ public class YouTubeActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request == Worksheet.ASK && sheet != null) sheet.answer(result, data);
+        else super.onActivityResult(request, result, data);
+    }
+
+    @Override
     protected void onDestroy() {
+        if (sheet != null) sheet.close();
         worker.shutdownNow();
         if (web != null) {
             ((ViewGroup) web.getParent()).removeView(web);
